@@ -105,6 +105,69 @@ describe('video events: what each one writes', () => {
   });
 });
 
+describe('video events: which playback ID is stored', () => {
+  it.each([
+    [
+      'public then signed',
+      [
+        { id: 'play_pub', policy: 'public' },
+        { id: 'play_sig', policy: 'signed' },
+      ],
+      'play_sig',
+      true,
+    ],
+    [
+      'signed then public',
+      [
+        { id: 'play_sig', policy: 'signed' },
+        { id: 'play_pub', policy: 'public' },
+      ],
+      'play_sig',
+      true,
+    ],
+    ['public only', [{ id: 'play_pub', policy: 'public' }], 'play_pub', false],
+    [
+      'drm then public',
+      [
+        { id: 'play_drm', policy: 'drm' },
+        { id: 'play_pub', policy: 'public' },
+      ],
+      'play_pub',
+      false,
+    ],
+  ])('%s', async (_name, playback_ids, playbackId, signed) => {
+    const { id } = seedAsset({ asset_id: 'ast_1', signed: !signed });
+
+    await deliver('video.asset.ready', { ...readyAsset, playback_ids });
+
+    expect(storedAsset(id)).toMatchObject({ playback_id: playbackId, signed });
+  });
+
+  it('video.asset.updated re-reads the asset and switches to its new signed playback ID', async () => {
+    const { id } = seedAsset({ asset_id: 'ast_1', playback_id: 'play_pub', signed: false });
+    getAssetById.mockResolvedValue({
+      ...readyAsset,
+      playback_ids: [
+        { id: 'play_pub', policy: 'public' },
+        { id: 'play_sig', policy: 'signed' },
+      ],
+    });
+
+    await deliver('video.asset.updated', readyAsset);
+    await refreshesSettled();
+
+    expect(storedAsset(id)).toMatchObject({ playback_id: 'play_sig', signed: true });
+  });
+
+  it('keeps `signed` when the asset has no playback ID, so "Create playback ID" keeps its policy', async () => {
+    const { id } = seedAsset({ asset_id: 'ast_1', signed: true });
+
+    await deliver('video.asset.ready', { ...readyAsset, playback_ids: [] });
+
+    expect(storedAsset(id)).toMatchObject({ playback_id: null, signed: true });
+  });
+});
+
 describe('video events: snapshots', () => {
   it('video.asset.ready on an asset without playback IDs stores a null playback id instead of failing', async () => {
     const { id } = seedAsset({ asset_id: 'ast_1' });
